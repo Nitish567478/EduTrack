@@ -20,6 +20,7 @@ A responsive academic assignment management and submission review web applicatio
 10. [Component Architecture](#component-architecture)
 11. [Data Model & `localStorage` Keys](#data-model--localstorage-keys)
 12. [Design Decisions & Limitations](#design-decisions--limitations)
+13. [Deployment on Vercel](#deployment-on-vercel)
 
 ---
 
@@ -177,6 +178,7 @@ EduTrack uses `react-router-dom` with declarative route guards (`ProtectedRoute`
 Student Review Dashboard/
 ├── index.html
 ├── package.json
+├── vercel.json
 ├── vite.config.js
 ├── README.md
 └── src/
@@ -299,3 +301,14 @@ Student Review Dashboard/
 1. **Explicit Student Audience Resolution:** Selecting **All Students** stores the resolved array of all 5 student IDs in `assignedStudentIds` rather than a dynamic `"all"` string so completion denominators and edit diffs stay deterministic.
 2. **Weighted Admin Aggregate Completion:** Overall Admin completion divides total submitted student-assignment pairs by total assigned slots across that Admin's assignments, rather than averaging per-assignment percentages.
 3. **Client-Side Persistence Only:** Data persists per browser profile in `localStorage`, and external Google Drive / GitHub links are confirmed by the student and reviewed manually by the Admin without server-side verification.
+
+---
+
+## Deployment on Vercel
+
+The repository includes `vercel.json` with SPA fallback rewrites (`/(.*) -> /index.html`) so direct navigation and page refreshes on React Router routes (`/login/admin`, `/admin`, `/student`, etc.) work without 404 errors, along with production CSP and security headers.
+
+- **Framework Preset:** Vite
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Install Command:** `npm install`
