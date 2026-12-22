@@ -1,66 +1,62 @@
-# EduTrack — Assignment & Review Dashboard
+# EduTrack — Course, Group & Assignment Management Platform
 
-A responsive academic assignment management and submission review web application built with **React**, **React Router DOM**, **Vite**, and **Tailwind CSS**.
+A responsive, frontend-only Course, Group & Assignment Management web application built with **React 19**, **React Router DOM v7**, **Vite 6**, and **Tailwind CSS v4**.
 
-> **Architecture Note:** EduTrack is a **frontend-only single-page application**. Account selection is a role-based switcher for frontend demonstration (not real password authentication), and all application state is persisted locally in the browser via `localStorage` without a backend server. Student submissions are confirmed manually after uploading work to an external Google Drive link.
+> **Architecture Note:** EduTrack is a **frontend-only single-page application** located under `frontend/`. Session state uses a simulated client-side JWT-style token (`edutrack_session_token`) stored in `localStorage` for demonstration purposes (without a backend server), and all courses, assignments, course groups, and submission acknowledgements persist across page refreshes in `localStorage`.
 
 ---
 
 ## Table of Contents
 
 1. [Overview](#overview)
-2. [Features](#features)
+2. [Implemented Features](#implemented-features)
 3. [Technology Stack](#technology-stack)
 4. [Prerequisites](#prerequisites)
 5. [Installation & Local Setup](#installation--local-setup)
-6. [Running Locally](#running-locally)
-7. [Accounts & Roles](#accounts--roles)
-8. [Routing & Session Security](#routing--session-security)
+6. [Running Tests & Production Build](#running-tests--production-build)
+7. [Seeded Accounts & Roles](#seeded-accounts--roles)
+8. [Routing Structure](#routing-structure)
 9. [Folder Structure](#folder-structure)
-10. [Component Architecture](#component-architecture)
-11. [Data Model & `localStorage` Keys](#data-model--localstorage-keys)
-12. [Design Decisions & Limitations](#design-decisions--limitations)
-13. [Deployment on Vercel](#deployment-on-vercel)
+10. [Data Model & `localStorage` Keys](#data-model--localstorage-keys)
+11. [Design Decisions & Limitations](#design-decisions--limitations)
+12. [Vercel Deployment Configuration](#vercel-deployment-configuration)
 
 ---
 
 ## Overview
 
-EduTrack provides two role-tailored workspaces from a single responsive interface:
+EduTrack organizes academic coursework around courses with two distinct role-based experiences:
 
-- **Student Workspace:** View assignments targeted to the active student, open external Google Drive folders, submit project links and summaries through a two-step validated workflow, and track overall completion progress.
-- **Admin Workspace:** Create, edit, and delete assignments authored by the active Admin, assign them to all students or a selected cohort, monitor weighted class completion rates, and review individual student submissions.
+- **Professor Portal (`/professor`):** Manage courses created by the professor, create and edit Individual or Group assignments with deadlines and external OneDrive links, and track submission acknowledgement counts and per-student / per-group drill-down statuses.
+- **Student Portal (`/student`):** View enrolled courses (or enroll in additional courses), access assignment deadlines and external OneDrive links, form or join course-scoped groups, and complete submission acknowledgements.
 
 ---
 
-## Features
+## Implemented Features
 
-### Student Features
-- **Scoped Assignment Visibility:** Displays only assignments where the student's ID exists in `assignedStudentIds`.
-- **Two-Step Submission Flow with Profile & Details:** Clicking **Yes, I have submitted** opens a validated **Submit Assignment Details** modal displaying read-only Student Profile (`Full Name`, `Email`, `Role`, `Student ID`) and Assignment metadata (`Title`, `Due Date`), requiring:
-  - **GitHub Repository URL** (`http://` or `https://`)
-  - **Live Project URL** (optional; validated if provided)
-  - **Google Drive Submission URL** (`http://` or `https://`)
-  - **Submission Description** (`30–500` characters with live character counter and whitespace trimming)
-  After validation, a final confirmation step previews the entered details. Only clicking **Confirm Submission** saves the submission, timestamp, and profile snapshot, hides the submission button, and updates dashboard progress immediately.
-- **Assignment Details View:** Dedicated `/student/assignments/:assignmentId` route displaying full instructions, external Drive link, submission timestamp, and submitted links/notes.
-- **Progress Tracking:** Shows Total Assigned, Submitted, Not Submitted, and Overall Progress (`submittedCount / totalAssignedCount`) with safe zero-state handling (`0 of 0 submitted`).
-- **Search, Filter & Sort:** Search by title, filter by `All`, `Not Submitted`, `Submitted`, or `Overdue`, and sort by due date or title.
+### Authentication & Role-Based Access
+- **Login (`/login`) & Registration (`/register`):** Full email/password validation, password confirmation on signup, duplicate email detection, explicit `Student` or `Professor` role selection on registration, and quick-fill demo account cards on `/login`.
+- **Simulated JWT Token Persistence:** Successful login or registration issues a simulated JWT-style token saved in `localStorage` (`edutrack_session_token`). Refreshing any route preserves the active session; clicking **Logout** clears the token and redirects to `/login`.
+- **Protected & Role-Restricted Routes:** Unauthenticated visitors are redirected to `/login`. Authenticated Professors are redirected away from `/student*` routes, and Students are redirected away from `/professor*` routes. Includes a dedicated fallback 404 page (`*`).
 
-### Admin Features
-- **Strict Admin Isolation:** Each Admin can view, edit, delete, and review only assignments where `createdBy` matches their own user ID.
-- **Assignment Creation & Editing:** Modal form with inline validation for title, description, due date, `http`/`https` Drive URL, and audience targeting (`All Students` or `Selected Students`).
-- **Status Preservation on Edit:** Updating an assignment preserves existing submission and review records for retained students, initializes `not_submitted` for newly added students, and removes unassigned students.
-- **Safe Deletion:** Requires explicit confirmation before deleting an assignment and its submission records.
-- **Admin Submission Review & Grading:**
-  - Dedicated **Submission Review** section on `/admin` (with `All Students`, `Pending Review`, `Reviewed`, and `Not Submitted` filters) and per-assignment review view at `/admin/assignments/:assignmentId/review`.
-  - **View Submission** modal showing student profile details, assignment metadata, clickable **Open** links (`GitHub`, `Live Site` or graceful `Not provided`, `Drive`), submission description, timestamps, and a persisted **Mark as Reviewed** action (`Pending Review` → `Reviewed`).
+### Professor Workflow
+- **Courses Dashboard (`/professor`):** Displays metric cards (`Courses Taught`, `Total Assignments`, `Enrolled Students`, `Active Groups`), course cards owned by the logged-in professor identified by auto-generated unique Course Codes (`EDU-2026-001`), configurable **Maximum Group Members** per course, **Create Course** / **Edit Course** modals, and an explicit empty state for newly registered professors.
+- **Course Assignment Management (`/professor/courses/:courseId/assignments`):** Displays published and draft assignments with search and filters (`All`, `Individual`, `Group`, `Overdue`), deadline timestamps, Drive links, overdue indicators, one-click publishing for drafts, and **Course & Group Settings** editing.
+- **Create & Edit Assignments (`/professor/courses/:courseId/assignments/new`, `/professor/assignments/:assignmentId/edit`):** Validated form with title, instructions/description, date + time deadline (`datetime-local`), Google Drive assignment link, submission type (`individual` | `group`), and **Save as Draft** vs **Publish Assignment** actions.
+- **Accurate Tracking & Submission Inspection:**
+  - **Individual assignments** count enrolled students (`submittedCount` of `expectedCount students`) and list Submitted and Pending students.
+  - **Group assignments** count course groups (`submittedCount` of `expectedCount groups`) rather than individual student headcount, showing each group's name, leader, members, status, and timestamp.
+  - Clicking **View Submission** on any submitted student or group opens a detailed modal showing the unique Submission ID (`SUB-YYYY-####`, with **Copy Submission ID**), student or group member roster, project description, clickable resource links (`GitHub Repository`, `Live Project URL`, `Google Drive Link`), and additional notes.
 
-### Platform & Quality Capabilities
-- **Responsive Design:** Adapts across mobile, tablet, and desktop viewports with zero horizontal overflow (tables automatically switch to stacked cards on smaller screens).
-- **Light & Dark Theme:** Persistent theme toggle across login and dashboard views.
-- **Error Boundary & Resilient Storage:** Global React `ErrorBoundary` prevents blank error screens; `storageService.js` handles unavailable/malformed `localStorage` safely and migrates legacy stored profile names automatically without losing assignments.
-- **Accessibility:** Semantic landmarks, visible labels, `aria-invalid`/`aria-describedby` inline validation, keyboard-accessible dialogs (`Escape` to close, focus management), pointer cursors on all interactive controls, and icon + text status badges.
+### Student Workflow
+- **Enrolled Courses Dashboard (`/student`):** Displays enrolled courses with Course Codes, per-course completion progress bars (counting published assignments only), active group indicator, overall completion stats, empty state handling, and an **Enroll in Course** modal.
+- **Course Assignments (`/student/courses/:courseId/assignments`):** Displays only **published** assignments (drafts remain hidden from students), showing title, deadline, submission type, a **View Details** button opening a read-only **Assignment Details** modal (`Assignment ID`, `Course Name`, `Course ID`, `Professor Name`, `Deadline`, `Creation Date`, `Submission Type`, and clickable `Google Drive Assignment Link`), search/filter controls, and **Overdue** highlights on unsubmitted past-deadline work.
+- **Individual Submission Workflow:** Clicking **Submit Assignment** opens a dedicated Individual Submission modal pre-populated with Student Name, Student Email, persistent Student ID (`STU-YYYY-###`), Course details, and Assignment metadata. Requires a `30–500` word Project Description (with live word counter), a valid **GitHub Repository URL**, and a valid **Google Drive Link**, while **Live Project URL** and **Additional Notes** are optional. Students review all details (**Review Submission**) before clicking **Confirm and Submit** to generate a unique Submission ID (`SUB-YYYY-####`).
+- **Course-Scoped Groups & Capacity Limits (`/student/courses/:courseId/groups`):** Groups are strictly scoped to one course, and each student may belong to at most one group per course. Group cards display `Members: X/Y` and `Status: Full` / available seats based on the professor's configured `maxGroupMembers`; attempting to join a full group displays an explicit limit error without exceeding capacity.
+- **Group Assignment Workflow:**
+  - Ungrouped students see `"You are not part of any group. Create or join one to submit this assignment."` with a shortcut to the course Groups page.
+  - Only the **Group Leader** sees the **Submit Assignment** button, opening the dedicated Group Submission modal pre-populated with Group Name, Group ID, Leader details, and the full Member Roster (requiring a `30–1000` word description, GitHub Repository URL, and Google Drive Link; Live URL & Notes optional).
+  - Once confirmed by the leader, one shared group submission record (`SUB-YYYY-####`) is saved, and all group members immediately see `Submitted by [Leader Name] on [date and time]` along with a **View Submission** inspection view.
 
 ---
 
@@ -68,17 +64,17 @@ EduTrack provides two role-tailored workspaces from a single responsive interfac
 
 - **UI Framework:** React 19
 - **Routing:** React Router DOM v7
-- **Build Tool:** Vite 6 (with `@rollup/wasm-node` override for cross-platform compatibility on Windows Application Control environments)
+- **Build Tool:** Vite 6 (`@rollup/wasm-node` override configured for cross-platform compatibility)
 - **Styling:** Tailwind CSS v4 (`@tailwindcss/vite`)
-- **Icons:** Lucide React & custom SVG emblem (`BrandLogo`)
+- **Icons:** Lucide React & custom `BrandLogo` SVG
 - **Testing:** Vitest 3 + React Testing Library + jsdom
 
 ---
 
 ## Prerequisites
 
-- **Node.js** `v18.0.0` or higher (verified with `v22.19.0`)
-- **npm** `v9.0.0` or higher (verified with `v11.10.1`)
+- **Node.js** `v18.0.0` or higher
+- **npm** `v9.0.0` or higher
 
 ```bash
 node -v
@@ -89,86 +85,66 @@ npm -v
 
 ## Installation & Local Setup
 
-1. **Clone or open the repository:**
-
-   ```bash
-   git clone <your-repository-url>
-   cd "Student Review Dashboard"
-   ```
-
-2. **Install dependencies:**
-
-   ```bash
-   npm install
-   ```
-
----
-
-## Running Locally
-
-### Start the development server
+All frontend source code and dependencies live in the `frontend/` directory:
 
 ```bash
+cd frontend
+npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite in your browser (for example, `http://localhost:5173` or the port specified via `--port`).
+Vite starts the local development server (default `http://localhost:5173`). You can sign in using any seeded demo profile on `/login` or register a new Student/Professor account on `/register`.
 
-### Run automated tests
+---
+
+## Running Tests & Production Build
+
+Run unit/integration tests and the production bundle from `frontend/` (or with `--prefix frontend` from the repo root):
 
 ```bash
+cd frontend
 npm test
-```
-
-Runs `4` test suites (`23` tests) covering progress/completion calculations, form & submission validators, `localStorage` recovery & migration, route guards, role isolation, submission workflow, and Admin review persistence.
-
-### Build & preview production bundle
-
-```bash
 npm run build
 npm run preview
 ```
 
----
-
-## Accounts & Roles
-
-The application initializes **2 Admin** accounts and **5 Student** accounts on first load:
-
-| Name | Email | Role | User ID |
-| --- | --- | --- | --- |
-| Sandeep Kumar | `sandeep.kumar@joineazy.edu` | Admin | `user_admin_1` |
-| Neha Sharma | `neha.sharma@joineazy.edu` | Admin | `user_admin_2` |
-| Aarav Sharma | `aarav.sharma@joineazy.edu` | Student | `user_student_1` |
-| Priya Verma | `priya.verma@joineazy.edu` | Student | `user_student_2` |
-| Rahul Kumar | `rahul.kumar@joineazy.edu` | Student | `user_student_3` |
-| Ananya Singh | `ananya.singh@joineazy.edu` | Student | `user_student_4` |
-| Rohan Gupta | `rohan.gupta@joineazy.edu` | Student | `user_student_5` |
-
-Use the **Logout** button in the top navigation bar at any time to sign out and switch accounts.
+Current test coverage includes unit tests for calculations, form validators, storage/token serialization, and integration tests for authentication, role route protection, assignment creation/tracking, individual acknowledgement, course groups, and leader-only group acknowledgement.
 
 ---
 
-## Routing & Session Security
+## Seeded Accounts & Roles
 
-EduTrack uses `react-router-dom` with declarative route guards (`ProtectedRoute`, `PublicOnlyRoute`, `RoleHomeRedirect`):
+All seeded demo accounts use the password **`Password@123`**:
 
-| Path | Component | Access Rule | Description |
-| --- | --- | --- | --- |
-| `/` | `RoleHomeRedirect` | Auto-redirect | Redirects unauthenticated users to `/login`, Admins to `/admin`, and Students to `/student`. |
-| `/login` | `LoginPage` | Public-only (`PublicOnlyRoute`) | Role selection screen (`Admin Login`, `Student Login`); redirects signed-in users to their dashboard. |
-| `/login/:role` | `LoginPage` | Public-only (`PublicOnlyRoute`) | Role-filtered account selection (`/login/admin` or `/login/student`); invalid roles redirect to `/login`. |
-| `/admin` | `AdminDashboard` | Protected (`admin` only) | Admin overview metrics, assignment cards, and Submission Review section. |
-| `/admin/assignments` | `AdminAssignmentManagement` | Protected (`admin` only) | Dedicated management table/cards to create, edit, delete, and review assignments. |
-| `/admin/assignments/:assignmentId/review` | `AssignmentReview` | Protected (`admin` only) | Per-student submission status, links, and class completion review for one assignment. |
-| `/student` | `StudentDashboard` | Protected (`student` only) | Student progress summary, filters, and assigned coursework cards. |
-| `/student/assignments/:assignmentId` | `StudentAssignmentDetails` | Protected (`student` only) | Detailed view for one assigned task with instructions, Drive link, and submission details. |
-| `*` | `NotFoundPage` | Any | 404 Not Found page with a direct link back to the active dashboard or `/login`. |
+| Role | Name | Email | Default Password |
+| :--- | :--- | :--- | :--- |
+| Professor | Prof. Sandeep Kumar | `sandeep.kumar@edutrack.edu` | `Password@123` |
+| Professor | Prof. Neha Sharma | `neha.sharma@edutrack.edu` | `Password@123` |
+| Student | Aarav Sharma | `aarav.sharma@edutrack.edu` | `Password@123` |
+| Student | Priya Verma | `priya.verma@edutrack.edu` | `Password@123` |
+| Student | Rahul Kumar | `rahul.kumar@edutrack.edu` | `Password@123` |
+| Student | Ananya Singh | `ananya.singh@edutrack.edu` | `Password@123` |
+| Student | Rohan Gupta | `rohan.gupta@edutrack.edu` | `Password@123` |
 
-### Navigation & Security Safeguards
-- **History Replacement & Back-Button Protection:** Login uses `navigate(..., { replace: true })`, and `PublicOnlyRoute` redirects authenticated users away from `/login` and `/login/:role` so browser Back navigation cannot return to role/account selection after signing in.
-- **Role Isolation & Logout Protection:** Unauthenticated users are redirected to `/login`, cross-role access redirects back to the active user's own dashboard, and `pageshow` (bfcache) + `storage` listeners re-sync session state so protected dashboards cannot be reopened after logout.
-- **Content Security Policy (CSP):** Configured in `vite.config.js` for both `server.headers` (permitting local Vite HMR `ws:`/`wss:` and dev modules) and stricter `preview.headers` (`script-src 'self'`).
+*Demo scenario highlight in `CS301`: `Aarav Sharma` leads `Team Alpha` (pending group assignment), `Priya Verma` is a non-leader member of `Team Alpha`, `Rahul Kumar` leads `Code Crafters` (already acknowledged), and `Rohan Gupta` starts ungrouped in `CS301` so group creation/joining and the ungrouped assignment notice can be tested directly.*
+
+---
+
+## Routing Structure
+
+| Route | Access | Page |
+| :--- | :--- | :--- |
+| `/` | Authenticated / Guest | Redirects to `/professor`, `/student`, or `/login` |
+| `/login` | Public only | Login form + Demo account quick-fill |
+| `/register` | Public only | Registration form with Student / Professor selector |
+| `/professor` | Professor only | Course cards & create course modal |
+| `/professor/courses/:courseId/assignments` | Professor only | Course assignment tracking & student/group drill-down |
+| `/professor/courses/:courseId/assignments/new` | Professor only | Create assignment form |
+| `/professor/assignments/:assignmentId/edit` | Professor only | Edit assignment form |
+| `/student` | Student only | Enrolled courses & course enrollment modal |
+| `/student/courses/:courseId/assignments` | Student only | Course assignments, filters, OneDrive links & acknowledgements |
+| `/student/courses/:courseId/groups` | Student only | Course-scoped group creation, joining & membership |
+| `*` | Any | Not Found (`404`) fallback page |
 
 ---
 
@@ -176,139 +152,104 @@ EduTrack uses `react-router-dom` with declarative route guards (`ProtectedRoute`
 
 ```text
 Student Review Dashboard/
-├── index.html
-├── package.json
-├── vercel.json
-├── vite.config.js
+├── frontend/
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js
+│   ├── vercel.json
+│   └── src/
+│       ├── App.jsx
+│       ├── main.jsx
+│       ├── index.css
+│       ├── components/
+│       │   ├── assignments/
+│       │   │   ├── AssignmentDetailsModal.jsx
+│       │   │   ├── CourseFormModal.jsx
+│       │   │   ├── GroupSubmissionModal.jsx
+│       │   │   ├── IndividualSubmissionModal.jsx
+│       │   │   ├── StatusBadge.jsx
+│       │   │   ├── SubmissionDetailContent.jsx
+│       │   │   ├── SubmissionDetailModal.jsx
+│       │   │   └── SubmissionFormFields.jsx
+│       │   ├── common/
+│       │   │   ├── BrandLogo.jsx
+│       │   │   ├── ConfirmDialog.jsx
+│       │   │   ├── DashboardLayout.jsx
+│       │   │   ├── EmptyState.jsx
+│       │   │   ├── ErrorBoundary.jsx
+│       │   │   ├── Header.jsx
+│       │   │   ├── Modal.jsx
+│       │   │   └── ProgressBar.jsx
+│       │   ├── dashboard/
+│       │   │   └── StatCard.jsx
+│       │   └── routing/
+│       │       └── RouteGuards.jsx
+│       ├── context/
+│       │   └── AppContext.jsx
+│       ├── data/
+│       │   └── seedData.js
+│       ├── pages/
+│       │   ├── NotFoundPage.jsx
+│       │   ├── auth/
+│       │   │   ├── LoginPage.jsx
+│       │   │   └── RegisterPage.jsx
+│       │   ├── professor/
+│       │   │   ├── ProfessorAssignmentFormPage.jsx
+│       │   │   ├── ProfessorCourseAssignments.jsx
+│       │   │   └── ProfessorDashboard.jsx
+│       │   └── student/
+│       │       ├── StudentCourseAssignments.jsx
+│       │       ├── StudentCourseGroups.jsx
+│       │       └── StudentDashboard.jsx
+│       ├── services/
+│       │   ├── authService.js
+│       │   └── storageService.js
+│       ├── test/
+│       │   ├── App.test.jsx
+│       │   ├── calculations.test.js
+│       │   ├── setup.js
+│       │   ├── storageService.test.js
+│       │   └── validators.test.js
+│       └── utils/
+│           ├── calculations.js
+│           ├── dateUtils.js
+│           ├── idGenerators.js
+│           └── validators.js
 ├── README.md
-└── src/
-    ├── App.jsx
-    ├── main.jsx
-    ├── index.css
-    ├── components/
-    │   ├── assignments/
-    │   │   ├── AdminSubmissionDetailModal.jsx
-    │   │   ├── AssignmentCard.jsx
-    │   │   ├── AssignmentFilters.jsx
-    │   │   ├── AssignmentForm.jsx
-    │   │   ├── StatusBadge.jsx
-    │   │   └── StudentSubmissionModal.jsx
-    │   ├── common/
-    │   │   ├── BrandLogo.jsx
-    │   │   ├── ConfirmDialog.jsx
-    │   │   ├── DashboardLayout.jsx
-    │   │   ├── EmptyState.jsx
-    │   │   ├── ErrorBoundary.jsx
-    │   │   ├── Header.jsx
-    │   │   ├── Modal.jsx
-    │   │   └── ProgressBar.jsx
-    │   ├── dashboard/
-    │   │   └── StatCard.jsx
-    │   └── routing/
-    │       └── RouteGuards.jsx
-    ├── context/
-    │   └── AppContext.jsx
-    ├── data/
-    │   └── seedData.js
-    ├── pages/
-    │   ├── AdminAssignmentManagement.jsx
-    │   ├── AdminDashboard.jsx
-    │   ├── AssignmentReview.jsx
-    │   ├── LoginPage.jsx
-    │   ├── NotFoundPage.jsx
-    │   ├── StudentAssignmentDetails.jsx
-    │   └── StudentDashboard.jsx
-    ├── services/
-    │   └── storageService.js
-    ├── test/
-    │   ├── setup.js
-    │   ├── App.test.jsx
-    │   ├── calculations.test.js
-    │   ├── storageService.test.js
-    │   └── validators.test.js
-    └── utils/
-        ├── calculations.js
-        ├── dateUtils.js
-        └── validators.js
+├── spec2.md
+└── vercel.json
 ```
-
----
-
-## Component Architecture
-
-- **`App.jsx` & `AppContext.jsx`:** Wraps routes in `ErrorBoundary`, manages persisted users, assignments, active session (`pageshow`/`storage` sync), theme, toast notifications, and CRUD/review actions.
-- **`RouteGuards.jsx` & `DashboardLayout.jsx`:** Enforce role-based access (`ProtectedRoute`, `PublicOnlyRoute`, `RoleHomeRedirect`) and render the shared header, storage alerts, and toast notifications.
-- **`LoginPage.jsx` & `BrandLogo.jsx`:** Two-step role-first login (`/login` → `/login/:role`) featuring the custom EduTrack clipboard-checkmark brand emblem.
-- **`Header.jsx`:** Responsive full-width navigation bar with role-scoped `NavLink` items, active user badge, Light/Dark toggle, and red **Logout** button.
-- **`StudentDashboard.jsx`, `StudentAssignmentDetails.jsx` & `StudentSubmissionModal.jsx`:** Student progress metrics, filtering/sorting, assignment cards, details route, and two-step validated submission flow.
-- **`AdminDashboard.jsx`, `AdminAssignmentManagement.jsx`, `AssignmentReview.jsx` & `AdminSubmissionDetailModal.jsx`:** Admin overview, CRUD management table, Submission Review section, and per-student review modal with persisted **Mark as Reviewed** state.
-- **`storageService.js`:** Centralizes `localStorage` access, schema checks, legacy profile migration, and corrupted JSON recovery.
-- **`calculations.js`, `dateUtils.js`, `validators.js`:** Pure functions for role-scoped selectors, weighted completion rates, local overdue checks, and form/URL validation.
 
 ---
 
 ## Data Model & `localStorage` Keys
 
-### `localStorage` Keys
-- `joineazy_users`: Array of user profile objects.
-- `joineazy_assignments`: Array of assignment objects with embedded per-student `submissions` records.
-- `joineazy_active_user`: ID of the currently signed-in user.
-- `joineazy_theme`: `'light'` or `'dark'`.
+State is persisted cleanly in the following keys (`frontend/src/services/storageService.js`):
 
-### Assignment Shape
+- `edutrack_users`: Registered and seeded users (`id`, `studentId` for students, `name`, `email`, `password`, `role`)
+- `edutrack_courses`: Courses (`id`, `code`, `name`, `semester`, `description`, `professorId`, `maxGroupMembers`, `studentIds`)
+- `edutrack_assignments`: Course assignments (`id`, `courseId`, `title`, `description`, `deadline`, `oneDriveLink`, `submissionType`, `createdBy`, `createdAt`)
+- `edutrack_groups`: Course-scoped groups (`id`, `courseId`, `name`, `leaderId`, `memberIds`)
+- `edutrack_individual_submissions`: Individual project submission records (`submissionId`, `courseId`, `assignmentId`, `studentId`, `studentCode`, `studentName`, `studentEmail`, `projectDescription`, `githubUrl`, `liveUrl`, `driveUrl`, `notes`, `status`, `submittedAt`)
+- `edutrack_group_submissions`: Shared group project submission records (`submissionId`, `courseId`, `assignmentId`, `groupId`, `groupName`, `leaderId`, `leaderName`, `leaderEmail`, `members`, `projectDescription`, `githubUrl`, `liveUrl`, `driveUrl`, `notes`, `status`, `submittedAt`)
+- `edutrack_individual_acks`: Legacy/compatibility individual acknowledgement records (`id`, `assignmentId`, `studentId`, `acknowledgedAt`)
+- `edutrack_group_acks`: Legacy/compatibility group acknowledgement records (`id`, `assignmentId`, `groupId`, `acknowledgedBy`, `acknowledgedAt`)
+- `edutrack_session_token`: Simulated JWT-style session token
+- `edutrack_theme`: Theme preference (`light` | `dark`)
 
-```json
-{
-  "id": "assignment_1",
-  "title": "Build a Responsive Landing Page",
-  "description": "Create a responsive academic portal landing page...",
-  "dueDate": "2026-12-25",
-  "driveUrl": "https://drive.google.com/drive/folders/cs301-landing-page-brief",
-  "createdBy": "user_admin_1",
-  "assignedStudentIds": ["user_student_1", "user_student_2"],
-  "submissions": {
-    "user_student_1": {
-      "status": "submitted",
-      "submittedAt": "2026-12-16T10:30:00.000Z",
-      "githubUrl": "https://github.com/aaravsharma/responsive-landing-page",
-      "liveUrl": "https://aarav-landing.vercel.app",
-      "driveUrl": "https://drive.google.com/file/d/aarav-landing-submission/view",
-      "description": "Built a responsive React and Tailwind CSS landing page...",
-      "reviewStatus": "reviewed",
-      "reviewedAt": "2026-12-16T15:00:00.000Z",
-      "reviewedBy": "user_admin_1",
-      "studentProfile": {
-        "id": "user_student_1",
-        "name": "Aarav Sharma",
-        "email": "aarav.sharma@joineazy.edu",
-        "role": "student"
-      }
-    },
-    "user_student_2": {
-      "status": "not_submitted",
-      "submittedAt": null
-    }
-  },
-  "createdAt": "2026-12-10T09:00:00.000Z",
-  "updatedAt": "2026-12-10T09:00:00.000Z"
-}
-```
+If any stored JSON value is corrupted or invalid, `storageService.js` catches parse errors and safely restores default seed data without crashing the app.
 
 ---
 
 ## Design Decisions & Limitations
 
-1. **Explicit Student Audience Resolution:** Selecting **All Students** stores the resolved array of all 5 student IDs in `assignedStudentIds` rather than a dynamic `"all"` string so completion denominators and edit diffs stay deterministic.
-2. **Weighted Admin Aggregate Completion:** Overall Admin completion divides total submitted student-assignment pairs by total assigned slots across that Admin's assignments, rather than averaging per-assignment percentages.
-3. **Client-Side Persistence Only:** Data persists per browser profile in `localStorage`, and external Google Drive / GitHub links are confirmed by the student and reviewed manually by the Admin without server-side verification.
+- **Frontend-Only Persistence:** No live database or backend API is connected; clearing browser site data resets changes back to seed data. Same-browser multi-tab state synchronizes automatically via the `storage` event.
+- **Simulated Auth Token:** Client-side base64url JWT-style encoding illustrates token-based session handling cleanly in the browser without implying server-side cryptographic security.
+- **External OneDrive Workflow:** Assignments link directly to external HTTPS OneDrive URLs; EduTrack tracks confirmation/acknowledgement workflows rather than storing uploaded binary files.
+- **Course-Scoped Groups:** Keeping groups isolated per `courseId` prevents cross-course membership conflicts and allows accurate group-level denominator counts in professor assignment tracking.
 
 ---
 
-## Deployment on Vercel
+## Vercel Deployment Configuration
 
-The repository includes `vercel.json` with SPA fallback rewrites (`/(.*) -> /index.html`) so direct navigation and page refreshes on React Router routes (`/login/admin`, `/admin`, `/student`, etc.) work without 404 errors, along with production CSP and security headers.
-
-- **Framework Preset:** Vite
-- **Build Command:** `npm run build`
-- **Output Directory:** `dist`
-- **Install Command:** `npm install`
+Both the repository root `vercel.json` and `frontend/vercel.json` are configured for building the `/frontend` Vite app (`frontend/dist`) with SPA fallback rewrites (`/(.*) -> /index.html`) and CSP security headers. When importing the repository into Vercel, either use the root configuration as-is or set the Root Directory to `frontend`.
