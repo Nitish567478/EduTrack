@@ -62,6 +62,18 @@ const STATUS_STYLES = {
     classes:
       'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
   },
+  in_progress: {
+    label: 'In Progress',
+    icon: Clock,
+    classes:
+      'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300',
+  },
+  completed: {
+    label: 'Completed',
+    icon: CheckCircle2,
+    classes:
+      'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300',
+  },
 };
 
 export default function StatusBadge({ status, labelOverride }) {

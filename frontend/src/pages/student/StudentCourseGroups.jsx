@@ -1,21 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
   CheckCircle2,
   Crown,
+  Pencil,
   Plus,
+  Trash2,
   UserPlus,
   Users,
   UsersRound,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import StatusBadge from '../../components/assignments/StatusBadge';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EmptyState from '../../components/common/EmptyState';
+import EditGroupModal from '../../components/groups/EditGroupModal';
+import GroupWorkspacePanel from '../../components/groups/GroupWorkspacePanel';
 import { useApp } from '../../context/AppContext';
 import {
   getGroupsForCourse,
+  getPublishedAssignmentsForCourse,
   getStudentGroupInCourse,
 } from '../../utils/calculations';
 import { getCourseMaxGroupMembers } from '../../utils/idGenerators';
@@ -24,12 +30,35 @@ import { validateGroupForm } from '../../utils/validators';
 export default function StudentCourseGroups() {
   const { courseId } = useParams();
   const navigate = useNavigate();
-  const { activeUser, users, courses, groups, createGroup, joinGroup } =
-    useApp();
+  const {
+    activeUser,
+    users,
+    courses,
+    assignments,
+    groups,
+    groupTasks,
+    groupNotifications,
+    groupSubmissions,
+    groupAcks,
+    createGroup,
+    updateGroup,
+    deleteGroup,
+    joinGroup,
+    markGroupNotificationRead,
+    markAllGroupNotificationsRead,
+    createGroupTask,
+    updateGroupTaskDetails,
+    deleteGroupTask,
+    updateGroupTaskProgress,
+  } = useApp();
 
   const [groupName, setGroupName] = useState('');
+  const [groupDescription, setGroupDescription] = useState('');
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
   const [formError, setFormError] = useState('');
-  const [joinError, setJoinError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   const userById = useMemo(
     () => new Map(users.map((u) => [u.id, u])),
@@ -47,10 +76,18 @@ export default function StudentCourseGroups() {
     [groups, courseId]
   );
 
+  const publishedCourseAssignments = useMemo(
+    () => getPublishedAssignmentsForCourse(assignments, courseId),
+    [assignments, courseId]
+  );
+
   const myGroup = useMemo(
     () => getStudentGroupInCourse(groups, courseId, activeUser.id),
     [groups, courseId, activeUser.id]
   );
+
+  const handleCloseEdit = useCallback(() => setIsEditOpen(false), []);
+  const handleCloseDelete = useCallback(() => setIsDeleteOpen(false), []);
 
   if (!course || !isEnrolled) {
     return (
@@ -65,32 +102,77 @@ export default function StudentCourseGroups() {
   }
 
   const maxGroupMembers = getCourseMaxGroupMembers(course);
+  const professor = userById.get(course.professorId);
+
+  const myGroupMembers = myGroup
+    ? (myGroup.memberIds || [])
+        .map((id) => userById.get(id))
+        .filter(Boolean)
+    : [];
 
   const handleCreateGroup = (event) => {
     event.preventDefault();
-    setJoinError('');
+    setActionError('');
     const errors = validateGroupForm({ name: groupName }, courseGroups);
     if (errors.name) {
       setFormError(errors.name);
       return;
     }
 
-    const res = createGroup(course.id, groupName);
+    const res = createGroup(course.id, groupName, {
+      description: groupDescription,
+      assignmentId: selectedAssignmentId || undefined,
+    });
     if (!res.ok) {
       setFormError(res.error || 'Could not create group.');
       return;
     }
     setGroupName('');
+    setGroupDescription('');
+    setSelectedAssignmentId('');
     setFormError('');
   };
 
   const handleJoinGroup = (groupId) => {
     const res = joinGroup(groupId);
     if (!res.ok) {
-      setJoinError(res.error || 'Could not join group.');
+      setActionError(res.error || 'Could not join group.');
       return;
     }
-    setJoinError('');
+    setActionError('');
+  };
+
+  const handleDeleteRequest = () => {
+    if (!myGroup) return;
+    const hasSubmitted =
+      groupSubmissions.some((s) => s.groupId === myGroup.id) ||
+      groupAcks.some((a) => a.groupId === myGroup.id);
+    if (hasSubmitted) {
+      setActionError(
+        'Cannot delete this group because it already has a submitted assignment.'
+      );
+      return;
+    }
+    const hasActiveTasks = groupTasks.some(
+      (t) => t.groupId === myGroup.id && t.status !== 'pending'
+    );
+    if (hasActiveTasks) {
+      setActionError(
+        'Cannot delete this group because members have tasks in progress or completed.'
+      );
+      return;
+    }
+    setActionError('');
+    setIsDeleteOpen(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!myGroup) return;
+    const res = deleteGroup(myGroup.id);
+    setIsDeleteOpen(false);
+    if (!res.ok) {
+      setActionError(res.error || 'Could not delete group.');
+    }
   };
 
   const renderGroupCard = (group, isMine) => {
@@ -100,6 +182,10 @@ export default function StudentCourseGroups() {
       .filter(Boolean);
     const isFull = members.length >= maxGroupMembers;
     const seatsRemaining = Math.max(0, maxGroupMembers - members.length);
+    const isLeaderOfGroup = isMine && group.leaderId === activeUser.id;
+    const workingAssignment = group.assignmentId
+      ? publishedCourseAssignments.find((a) => a.id === group.assignmentId)
+      : null;
 
     return (
       <article
@@ -110,12 +196,15 @@ export default function StudentCourseGroups() {
             : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
         }`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 {group.name}
               </h3>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {group.id}
+              </span>
               {isMine && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
@@ -136,9 +225,22 @@ export default function StudentCourseGroups() {
                 {group.leaderId === activeUser.id ? ' (You)' : ''}
               </span>
             </p>
+            {group.description && (
+              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {group.description}
+              </p>
+            )}
+            {workingAssignment && (
+              <p className="mt-1.5 text-xs text-indigo-700 dark:text-indigo-300">
+                Working on:{' '}
+                <strong className="font-semibold">
+                  {workingAssignment.title}
+                </strong>
+              </p>
+            )}
           </div>
 
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-end gap-1.5">
             <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
               <Users className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
@@ -159,6 +261,7 @@ export default function StudentCourseGroups() {
           </div>
         </div>
 
+        {/* Privacy-preserving Member Roster: Names & roles only — no private emails */}
         <div className="mt-4 space-y-2 border-t border-slate-200/80 pt-3 dark:border-slate-800">
           <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
             Members
@@ -171,21 +274,37 @@ export default function StudentCourseGroups() {
                   key={member.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs dark:bg-slate-900/80"
                 >
-                  <div className="min-w-0">
-                    <span className="font-medium text-slate-900 dark:text-slate-100">
-                      {member.name}
-                      {member.id === activeUser.id ? ' (You)' : ''}
-                    </span>
-                    <span className="ml-2 text-slate-500 dark:text-slate-400">
-                      {member.email}
-                    </span>
-                  </div>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">
+                    {member.name}
+                    {member.id === activeUser.id ? ' (You)' : ''}
+                  </span>
                   {isLeader && <StatusBadge status="leader" />}
                 </li>
               );
             })}
           </ul>
         </div>
+
+        {isLeaderOfGroup && (
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-indigo-200/70 pt-3 dark:border-indigo-800/60">
+            <button
+              type="button"
+              onClick={() => setIsEditOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Edit Group</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteRequest}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Delete Group</span>
+            </button>
+          </div>
+        )}
 
         {!myGroup && (
           <div className="mt-4 flex justify-end border-t border-slate-100 pt-3 dark:border-slate-800">
@@ -241,22 +360,44 @@ export default function StudentCourseGroups() {
         </p>
       </section>
 
-      {joinError && (
+      {actionError && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-200"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{joinError}</span>
+          <span>{actionError}</span>
         </div>
       )}
 
       {myGroup ? (
-        <section aria-label="Your active group" className="space-y-3">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Your Active Group
-          </h2>
-          {renderGroupCard(myGroup, true)}
+        <section aria-label="Your active group" className="space-y-6">
+          <div className="space-y-3">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Your Active Group
+            </h2>
+            {renderGroupCard(myGroup, true)}
+          </div>
+
+          <GroupWorkspacePanel
+            activeUser={activeUser}
+            group={myGroup}
+            course={course}
+            professor={professor}
+            members={myGroupMembers}
+            courseAssignments={publishedCourseAssignments}
+            groupTasks={groupTasks}
+            groupNotifications={groupNotifications}
+            groupSubmissions={groupSubmissions}
+            groupAcks={groupAcks}
+            userById={userById}
+            onMarkNotificationRead={markGroupNotificationRead}
+            onMarkAllNotificationsRead={markAllGroupNotificationsRead}
+            onCreateTask={createGroupTask}
+            onUpdateTaskDetails={updateGroupTaskDetails}
+            onDeleteTask={deleteGroupTask}
+            onUpdateTaskProgress={updateGroupTaskProgress}
+          />
         </section>
       ) : (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -270,43 +411,89 @@ export default function StudentCourseGroups() {
 
           <form
             onSubmit={handleCreateGroup}
-            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
+            className="mt-4 space-y-3"
             noValidate
           >
-            <div className="flex-1">
-              <label htmlFor="new-group-name" className="sr-only">
-                Group Name
-              </label>
-              <input
-                id="new-group-name"
-                type="text"
-                value={groupName}
-                onChange={(e) => {
-                  setGroupName(e.target.value);
-                  setFormError('');
-                }}
-                aria-invalid={Boolean(formError)}
-                aria-describedby={formError ? 'new-group-error' : undefined}
-                placeholder="Enter a group name (e.g., Frontend Innovators)"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
-              {formError && (
-                <p
-                  id="new-group-error"
-                  className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400"
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="new-group-name"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
                 >
-                  {formError}
-                </p>
-              )}
+                  Group Name <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="new-group-name"
+                  type="text"
+                  value={groupName}
+                  onChange={(e) => {
+                    setGroupName(e.target.value);
+                    setFormError('');
+                  }}
+                  aria-invalid={Boolean(formError)}
+                  aria-describedby={formError ? 'new-group-error' : undefined}
+                  placeholder="Enter a group name (e.g., Frontend Innovators)"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+                {formError && (
+                  <p
+                    id="new-group-error"
+                    className="mt-1 text-xs font-medium text-rose-600 dark:text-rose-400"
+                  >
+                    {formError}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-group-assignment"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Target Course Assignment (Optional)
+                </label>
+                <select
+                  id="new-group-assignment"
+                  value={selectedAssignmentId}
+                  onChange={(e) => setSelectedAssignmentId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  <option value="">Default course group assignment</option>
+                  {publishedCourseAssignments.map((assignment) => (
+                    <option key={assignment.id} value={assignment.id}>
+                      {assignment.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Create Group</span>
-            </button>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label
+                  htmlFor="new-group-description"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Group Description (Optional)
+                </label>
+                <input
+                  id="new-group-description"
+                  type="text"
+                  value={groupDescription}
+                  onChange={(e) => setGroupDescription(e.target.value)}
+                  placeholder="Briefly describe your team goals or focus..."
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Create Group</span>
+              </button>
+            </div>
           </form>
         </section>
       )}
@@ -343,6 +530,30 @@ export default function StudentCourseGroups() {
           </div>
         )}
       </section>
+
+      <EditGroupModal
+        isOpen={isEditOpen}
+        onClose={handleCloseEdit}
+        group={myGroup}
+        courseGroups={courseGroups}
+        courseAssignments={publishedCourseAssignments}
+        onSaveGroup={updateGroup}
+      />
+
+      <ConfirmDialog
+        isOpen={isDeleteOpen}
+        onClose={handleCloseDelete}
+        onConfirm={handleConfirmDelete}
+        title="Delete Group"
+        message={
+          myGroup
+            ? `Are you sure you want to delete "${myGroup.name}"? All members will leave this group and pending group tasks will be removed. Course assignments remain untouched.`
+            : ''
+        }
+        confirmLabel="Delete Group"
+        cancelLabel="Cancel"
+        variant="danger"
+      />
     </div>
   );
 }

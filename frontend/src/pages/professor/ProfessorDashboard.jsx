@@ -5,11 +5,13 @@ import {
   ClipboardList,
   Pencil,
   Plus,
+  Trash2,
   Users,
   UsersRound,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import CourseFormModal from '../../components/assignments/CourseFormModal';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EmptyState from '../../components/common/EmptyState';
 import StatCard from '../../components/dashboard/StatCard';
 import { useApp } from '../../context/AppContext';
@@ -28,10 +30,12 @@ export default function ProfessorDashboard() {
     groups,
     createCourse,
     updateCourse,
+    deleteCourse,
   } = useApp();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
+  const [deletingCourse, setDeletingCourse] = useState(null);
 
   const totalAssignments = professorCourses.reduce(
     (sum, course) => sum + getAssignmentsForCourse(assignments, course.id).length,
@@ -59,6 +63,16 @@ export default function ProfessorDashboard() {
     setIsModalOpen(false);
     setEditingCourse(null);
   }, []);
+
+  const handleCloseDelete = useCallback(() => {
+    setDeletingCourse(null);
+  }, []);
+
+  const handleConfirmDelete = () => {
+    if (!deletingCourse) return;
+    deleteCourse(deletingCourse.id);
+    setDeletingCourse(null);
+  };
 
   const handleSaveCourse = (values, courseToEdit) => {
     if (courseToEdit) {
@@ -211,14 +225,26 @@ export default function ProfessorDashboard() {
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(course)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                    >
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
-                      <span>Edit</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(course)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      >
+                        <Pencil className="h-3 w-3" aria-hidden="true" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDeletingCourse(course)}
+                        aria-label={`Delete course ${course.code}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -233,6 +259,21 @@ export default function ProfessorDashboard() {
         editingCourse={editingCourse}
         existingCourses={courses}
         onSaveCourse={handleSaveCourse}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deletingCourse)}
+        onClose={handleCloseDelete}
+        onConfirm={handleConfirmDelete}
+        title="Delete Course"
+        message={
+          deletingCourse
+            ? `Are you sure you want to permanently delete "${deletingCourse.code} — ${deletingCourse.name}"? This will remove the course, its assignments, groups, tasks, and all associated submissions from every view.`
+            : ''
+        }
+        confirmLabel="Delete Course"
+        cancelLabel="Cancel"
+        variant="danger"
       />
     </div>
   );

@@ -11,6 +11,8 @@ import {
 } from '../data/seedData';
 import {
   calculateAssignmentTracking,
+  calculateGroupProjectProgress,
+  calculateMemberContribution,
   calculateStudentCourseProgress,
   getAssignmentsForCourse,
   getCoursesForProfessor,
@@ -180,8 +182,40 @@ describe('calculations', () => {
     expect(grpTracking.submittedCount).toBe(1);
     expect(grpTracking.pendingCount).toBe(1);
     expect(grpTracking.percentage).toBe(50);
-    expect(
-      grpTracking.rows.find((r) => r.id === 'group_2')?.submission?.submissionId
-    ).toBe('SUB-2026-0006');
+    expect(grpTracking.rows.find((r) => r.id === 'group_2')?.submission?.submissionId).toBe(
+      'SUB-2026-0006'
+    );
+  });
+
+  it('computes individual member contributions and overall project progress automatically from task statuses', () => {
+    const sampleTasks = [
+      { id: 't1', assignedTo: 'u1', status: 'completed' },
+      { id: 't2', assignedTo: 'u1', status: 'in_progress' },
+      { id: 't3', assignedTo: 'u2', status: 'completed' },
+      { id: 't4', assignedTo: 'u2', status: 'completed' },
+      { id: 't5', assignedTo: 'u3', status: 'pending' },
+    ];
+
+    expect(calculateMemberContribution(sampleTasks, 'u1')).toEqual({
+      assignedCount: 2,
+      completedCount: 1,
+      inProgressCount: 1,
+      pendingCount: 0,
+      percentage: 50,
+    });
+    expect(calculateMemberContribution(sampleTasks, 'u2')).toEqual({
+      assignedCount: 2,
+      completedCount: 2,
+      inProgressCount: 0,
+      pendingCount: 0,
+      percentage: 100,
+    });
+    expect(calculateGroupProjectProgress(sampleTasks)).toEqual({
+      total: 5,
+      completed: 3,
+      inProgress: 1,
+      pending: 1,
+      percentage: 60,
+    });
   });
 });

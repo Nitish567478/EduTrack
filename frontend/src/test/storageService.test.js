@@ -31,6 +31,8 @@ describe('storageService, authService, and ID generators', () => {
     expect(state.groups.length).toBe(4);
     expect(state.individualSubmissions.length).toBe(5);
     expect(state.groupSubmissions.length).toBe(1);
+    expect(state.groupTasks).toEqual([]);
+    expect(state.groupNotifications).toEqual([]);
     expect(state.storageError).toBeNull();
   });
 

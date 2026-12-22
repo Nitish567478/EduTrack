@@ -9,7 +9,9 @@ import {
   saveAssignments,
   saveCourses,
   saveGroupAcks,
+  saveGroupNotifications,
   saveGroupSubmissions,
+  saveGroupTasks,
   saveGroups,
   saveIndividualAcks,
   saveIndividualSubmissions,
@@ -22,8 +24,10 @@ import {
   getCoursesForStudent,
   getGroupAck,
   getGroupSubmission,
+  getGroupsForCourse,
   getIndividualAck,
   getIndividualSubmission,
+  getPublishedAssignmentsForCourse,
   getStudentGroupInCourse,
 } from '../utils/calculations';
 import {
@@ -33,7 +37,11 @@ import {
   generateUniqueSubmissionId,
   getCourseMaxGroupMembers,
 } from '../utils/idGenerators';
-import { validateSubmissionForm } from '../utils/validators';
+import {
+  validateGroupForm,
+  validateGroupTaskForm,
+  validateSubmissionForm,
+} from '../utils/validators';
 
 const AppContext = createContext(null);
 
@@ -42,6 +50,8 @@ export function AppProvider({ children }) {
   const [courses, setCourses] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [groupTasks, setGroupTasks] = useState([]);
+  const [groupNotifications, setGroupNotifications] = useState([]);
   const [individualAcks, setIndividualAcks] = useState([]);
   const [groupAcks, setGroupAcks] = useState([]);
   const [individualSubmissions, setIndividualSubmissions] = useState([]);
@@ -59,6 +69,8 @@ export function AppProvider({ children }) {
     setCourses(data.courses);
     setAssignments(data.assignments);
     setGroups(data.groups);
+    setGroupTasks(data.groupTasks);
+    setGroupNotifications(data.groupNotifications);
     setIndividualAcks(data.individualAcks);
     setGroupAcks(data.groupAcks);
     setIndividualSubmissions(data.individualSubmissions);
@@ -96,6 +108,8 @@ export function AppProvider({ children }) {
         setCourses(refreshed.courses);
         setAssignments(refreshed.assignments);
         setGroups(refreshed.groups);
+        setGroupTasks(refreshed.groupTasks);
+        setGroupNotifications(refreshed.groupNotifications);
         setIndividualAcks(refreshed.individualAcks);
         setGroupAcks(refreshed.groupAcks);
         setIndividualSubmissions(refreshed.individualSubmissions);
@@ -283,6 +297,99 @@ export function AppProvider({ children }) {
     if (!res.ok) setStorageError(res.error);
     showToast(`Updated ${updatedCourse.code} — ${updatedCourse.name}`);
     return { ok: true, course: updatedCourse, error: null };
+  };
+
+  const deleteCourse = (courseId) => {
+    if (!activeUser || activeUser.role !== 'professor') {
+      return { ok: false, error: 'Only professors can delete courses.' };
+    }
+
+    const targetCourse = courses.find((c) => c.id === courseId);
+    if (!targetCourse) {
+      return { ok: false, error: 'Course not found.' };
+    }
+
+    if (targetCourse.professorId !== activeUser.id) {
+      return {
+        ok: false,
+        error: 'You can only delete courses you created.',
+      };
+    }
+
+    const deletedAssignmentIds = new Set(
+      assignments.filter((a) => a.courseId === courseId).map((a) => a.id)
+    );
+    const deletedGroupIds = new Set(
+      groups.filter((g) => g.courseId === courseId).map((g) => g.id)
+    );
+
+    const updatedCourses = courses.filter((c) => c.id !== courseId);
+    const updatedAssignments = assignments.filter(
+      (a) => a.courseId !== courseId
+    );
+    const updatedGroups = groups.filter((g) => g.courseId !== courseId);
+    const updatedGroupTasks = groupTasks.filter(
+      (t) =>
+        t.courseId !== courseId &&
+        !deletedGroupIds.has(t.groupId) &&
+        !(t.assignmentId && deletedAssignmentIds.has(t.assignmentId))
+    );
+    const updatedGroupNotifs = groupNotifications.filter(
+      (n) =>
+        n.courseId !== courseId &&
+        !deletedGroupIds.has(n.groupId) &&
+        !(n.assignmentId && deletedAssignmentIds.has(n.assignmentId))
+    );
+    const updatedIndAcks = individualAcks.filter(
+      (a) => !deletedAssignmentIds.has(a.assignmentId)
+    );
+    const updatedGrpAcks = groupAcks.filter(
+      (a) =>
+        !deletedAssignmentIds.has(a.assignmentId) &&
+        !deletedGroupIds.has(a.groupId)
+    );
+    const updatedIndSubs = individualSubmissions.filter(
+      (s) =>
+        s.courseId !== courseId && !deletedAssignmentIds.has(s.assignmentId)
+    );
+    const updatedGrpSubs = groupSubmissions.filter(
+      (s) =>
+        s.courseId !== courseId &&
+        !deletedAssignmentIds.has(s.assignmentId) &&
+        !deletedGroupIds.has(s.groupId)
+    );
+
+    setCourses(updatedCourses);
+    setAssignments(updatedAssignments);
+    setGroups(updatedGroups);
+    setGroupTasks(updatedGroupTasks);
+    setGroupNotifications(updatedGroupNotifs);
+    setIndividualAcks(updatedIndAcks);
+    setGroupAcks(updatedGrpAcks);
+    setIndividualSubmissions(updatedIndSubs);
+    setGroupSubmissions(updatedGrpSubs);
+
+    const saveResults = [
+      saveCourses(updatedCourses),
+      saveAssignments(updatedAssignments),
+      saveGroups(updatedGroups),
+      saveGroupTasks(updatedGroupTasks),
+      saveGroupNotifications(updatedGroupNotifs),
+      saveIndividualAcks(updatedIndAcks),
+      saveGroupAcks(updatedGrpAcks),
+      saveIndividualSubmissions(updatedIndSubs),
+      saveGroupSubmissions(updatedGrpSubs),
+    ];
+
+    const firstFailure = saveResults.find((r) => !r.ok);
+    if (firstFailure) {
+      setStorageError(firstFailure.error);
+    }
+
+    showToast(
+      `Deleted course ${targetCourse.code} — ${targetCourse.name} and its associated records`
+    );
+    return { ok: true, error: null };
   };
 
   const enrollInCourse = (courseId) => {
@@ -703,7 +810,7 @@ export function AppProvider({ children }) {
     return { ok: true, ack: newAck, error: null };
   };
 
-  const createGroup = (courseId, groupName) => {
+  const createGroup = (courseId, groupName, options = {}) => {
     if (!activeUser || activeUser.role !== 'student') {
       return { ok: false, error: 'Only students can create groups.' };
     }
@@ -725,9 +832,14 @@ export function AppProvider({ children }) {
       };
     }
 
+    const courseGroups = getGroupsForCourse(groups, courseId);
     const trimmedName = (groupName || '').trim();
-    if (!trimmedName) {
-      return { ok: false, error: 'Group name is required.' };
+    const validationErrors = validateGroupForm(
+      { name: trimmedName },
+      courseGroups
+    );
+    if (validationErrors.name) {
+      return { ok: false, error: validationErrors.name };
     }
 
     const maxLimit = getCourseMaxGroupMembers(course);
@@ -735,10 +847,25 @@ export function AppProvider({ children }) {
       return { ok: false, error: 'This course does not permit group members.' };
     }
 
+    const publishedCourseAssignments = getPublishedAssignmentsForCourse(
+      assignments,
+      courseId
+    );
+    const fallbackAssignment =
+      publishedCourseAssignments.find((a) => a.submissionType === 'group') ||
+      publishedCourseAssignments[0] ||
+      null;
+    const requestedAssignmentId = options.assignmentId
+      ? publishedCourseAssignments.find((a) => a.id === options.assignmentId)
+          ?.id || null
+      : fallbackAssignment?.id || null;
+
     const newGroup = {
       id: `group_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       courseId,
+      assignmentId: requestedAssignmentId,
       name: trimmedName,
+      description: (options.description || '').trim(),
       leaderId: activeUser.id,
       memberIds: [activeUser.id],
       createdAt: new Date().toISOString(),
@@ -750,6 +877,119 @@ export function AppProvider({ children }) {
     if (!res.ok) setStorageError(res.error);
     showToast(`Created group "${newGroup.name}" — you are the leader`);
     return { ok: true, group: newGroup, error: null };
+  };
+
+  const updateGroup = (groupId, { name, description, assignmentId }) => {
+    if (!activeUser || activeUser.role !== 'student') {
+      return { ok: false, error: 'Only students can manage groups.' };
+    }
+
+    const targetGroup = groups.find((g) => g.id === groupId);
+    if (!targetGroup) {
+      return { ok: false, error: 'Group not found.' };
+    }
+
+    if (targetGroup.leaderId !== activeUser.id) {
+      return {
+        ok: false,
+        error: 'Only the Group Leader can edit this group.',
+      };
+    }
+
+    const courseGroups = getGroupsForCourse(groups, targetGroup.courseId);
+    const validationErrors = validateGroupForm(
+      { name },
+      courseGroups,
+      targetGroup.id
+    );
+    if (validationErrors.name) {
+      return { ok: false, error: validationErrors.name };
+    }
+
+    const publishedCourseAssignments = getPublishedAssignmentsForCourse(
+      assignments,
+      targetGroup.courseId
+    );
+    const resolvedAssignmentId = assignmentId
+      ? publishedCourseAssignments.find((a) => a.id === assignmentId)?.id ||
+        null
+      : null;
+
+    const updatedGroup = {
+      ...targetGroup,
+      name: name.trim(),
+      description: (description || '').trim(),
+      assignmentId: resolvedAssignmentId,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updatedGroups = groups.map((g) =>
+      g.id === groupId ? updatedGroup : g
+    );
+    setGroups(updatedGroups);
+    const res = saveGroups(updatedGroups);
+    if (!res.ok) setStorageError(res.error);
+    showToast(`Updated group "${updatedGroup.name}"`);
+    return { ok: true, group: updatedGroup, error: null };
+  };
+
+  const deleteGroup = (groupId) => {
+    if (!activeUser || activeUser.role !== 'student') {
+      return { ok: false, error: 'Only students can manage groups.' };
+    }
+
+    const targetGroup = groups.find((g) => g.id === groupId);
+    if (!targetGroup) {
+      return { ok: false, error: 'Group not found.' };
+    }
+
+    if (targetGroup.leaderId !== activeUser.id) {
+      return {
+        ok: false,
+        error: 'Only the Group Leader can delete this group.',
+      };
+    }
+
+    const hasSubmittedAssignment =
+      groupSubmissions.some((s) => s.groupId === groupId) ||
+      groupAcks.some((a) => a.groupId === groupId);
+    if (hasSubmittedAssignment) {
+      const msg =
+        'Cannot delete this group because it already has a submitted assignment.';
+      showToast(msg, 'error');
+      return { ok: false, error: msg };
+    }
+
+    const hasActiveTaskActivity = groupTasks.some(
+      (t) => t.groupId === groupId && t.status !== 'pending'
+    );
+    if (hasActiveTaskActivity) {
+      const msg =
+        'Cannot delete this group because members have tasks in progress or completed.';
+      showToast(msg, 'error');
+      return { ok: false, error: msg };
+    }
+
+    const updatedGroups = groups.filter((g) => g.id !== groupId);
+    setGroups(updatedGroups);
+    const grpRes = saveGroups(updatedGroups);
+
+    const updatedTasks = groupTasks.filter((t) => t.groupId !== groupId);
+    setGroupTasks(updatedTasks);
+    const taskRes = saveGroupTasks(updatedTasks);
+
+    const updatedNotifs = groupNotifications.filter(
+      (n) => n.groupId !== groupId
+    );
+    setGroupNotifications(updatedNotifs);
+    const notifRes = saveGroupNotifications(updatedNotifs);
+
+    if (!grpRes.ok || !taskRes.ok || !notifRes.ok) {
+      setStorageError(grpRes.error || taskRes.error || notifRes.error);
+    }
+
+    showToast(`Deleted group "${targetGroup.name}"`);
+    return { ok: true, error: null };
   };
 
   const joinGroup = (groupId) => {
@@ -800,8 +1040,251 @@ export function AppProvider({ children }) {
 
     setGroups(updatedGroups);
     const res = saveGroups(updatedGroups);
-    if (!res.ok) setStorageError(res.error);
+
+    // Create privacy-safe Group Leader notification (student name only, never email)
+    const publishedAssignments = getPublishedAssignmentsForCourse(
+      assignments,
+      course.id
+    );
+    const targetAssignment =
+      (targetGroup.assignmentId &&
+        publishedAssignments.find((a) => a.id === targetGroup.assignmentId)) ||
+      publishedAssignments.find((a) => a.submissionType === 'group') ||
+      publishedAssignments[0] ||
+      null;
+    const assignmentName =
+      targetAssignment?.title || `${course.code} Group Assignment`;
+    const newNotification = {
+      id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      groupId: targetGroup.id,
+      groupName: targetGroup.name,
+      courseId: course.id,
+      assignmentId: targetAssignment?.id || null,
+      assignmentName,
+      leaderId: targetGroup.leaderId,
+      studentId: activeUser.id,
+      studentName: activeUser.name,
+      joinedAt: new Date().toISOString(),
+      read: false,
+    };
+
+    const updatedNotifs = [newNotification, ...groupNotifications];
+    setGroupNotifications(updatedNotifs);
+    const notifRes = saveGroupNotifications(updatedNotifs);
+
+    if (!res.ok || !notifRes.ok) {
+      setStorageError(res.error || notifRes.error);
+    }
     showToast(`Joined group "${targetGroup.name}"`);
+    return { ok: true, notification: newNotification, error: null };
+  };
+
+  const markGroupNotificationRead = (notificationId) => {
+    if (!activeUser || activeUser.role !== 'student') return;
+    const updated = groupNotifications.map((n) =>
+      n.id === notificationId && n.leaderId === activeUser.id
+        ? { ...n, read: true }
+        : n
+    );
+    setGroupNotifications(updated);
+    saveGroupNotifications(updated);
+  };
+
+  const markAllGroupNotificationsRead = (groupId) => {
+    if (!activeUser || activeUser.role !== 'student') return;
+    const updated = groupNotifications.map((n) =>
+      n.groupId === groupId && n.leaderId === activeUser.id
+        ? { ...n, read: true }
+        : n
+    );
+    setGroupNotifications(updated);
+    saveGroupNotifications(updated);
+  };
+
+  const createGroupTask = (groupId, values) => {
+    if (!activeUser || activeUser.role !== 'student') {
+      return { ok: false, error: 'Only students can manage group tasks.' };
+    }
+
+    const group = groups.find((g) => g.id === groupId);
+    if (!group) {
+      return { ok: false, error: 'Group not found.' };
+    }
+
+    if (group.leaderId !== activeUser.id) {
+      return {
+        ok: false,
+        error: 'Only the Group Leader can create and assign tasks.',
+      };
+    }
+
+    const validationErrors = validateGroupTaskForm(values);
+    if (Object.keys(validationErrors).length > 0) {
+      return {
+        ok: false,
+        error: 'Please fill out all task fields validly.',
+        validationErrors,
+      };
+    }
+
+    if (!group.memberIds.includes(values.assignedTo)) {
+      return {
+        ok: false,
+        error: 'Tasks can only be assigned to current members of this group.',
+      };
+    }
+
+    const now = new Date().toISOString();
+    const newTask = {
+      id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      groupId: group.id,
+      courseId: group.courseId,
+      assignmentId: group.assignmentId || null,
+      title: values.title.trim(),
+      description: values.description.trim(),
+      assignedTo: values.assignedTo,
+      createdBy: activeUser.id,
+      deadline: values.deadline,
+      status: 'pending',
+      progressNote: '',
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    };
+
+    const updatedTasks = [newTask, ...groupTasks];
+    setGroupTasks(updatedTasks);
+    const res = saveGroupTasks(updatedTasks);
+    if (!res.ok) setStorageError(res.error);
+    showToast(`Assigned task "${newTask.title}"`);
+    return { ok: true, task: newTask, error: null };
+  };
+
+  const updateGroupTaskDetails = (taskId, values) => {
+    if (!activeUser || activeUser.role !== 'student') {
+      return { ok: false, error: 'Unauthorized.' };
+    }
+
+    const targetTask = groupTasks.find((t) => t.id === taskId);
+    if (!targetTask) {
+      return { ok: false, error: 'Task not found.' };
+    }
+
+    const group = groups.find((g) => g.id === targetTask.groupId);
+    if (!group || group.leaderId !== activeUser.id) {
+      return {
+        ok: false,
+        error: 'Only the Group Leader can update task details.',
+      };
+    }
+
+    const validationErrors = validateGroupTaskForm(values);
+    if (Object.keys(validationErrors).length > 0) {
+      return {
+        ok: false,
+        error: 'Please fill out all task fields validly.',
+        validationErrors,
+      };
+    }
+
+    if (!group.memberIds.includes(values.assignedTo)) {
+      return {
+        ok: false,
+        error: 'Tasks can only be assigned to current members of this group.',
+      };
+    }
+
+    const updatedTasks = groupTasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            title: values.title.trim(),
+            description: values.description.trim(),
+            assignedTo: values.assignedTo,
+            deadline: values.deadline,
+            updatedAt: new Date().toISOString(),
+          }
+        : t
+    );
+
+    setGroupTasks(updatedTasks);
+    const res = saveGroupTasks(updatedTasks);
+    if (!res.ok) setStorageError(res.error);
+    showToast(`Updated task "${values.title.trim()}"`);
+    return { ok: true, error: null };
+  };
+
+  const deleteGroupTask = (taskId) => {
+    if (!activeUser || activeUser.role !== 'student') {
+      return { ok: false, error: 'Unauthorized.' };
+    }
+    const targetTask = groupTasks.find((t) => t.id === taskId);
+    if (!targetTask) return { ok: false, error: 'Task not found.' };
+
+    const group = groups.find((g) => g.id === targetTask.groupId);
+    if (!group || group.leaderId !== activeUser.id) {
+      return { ok: false, error: 'Only the Group Leader can delete tasks.' };
+    }
+
+    const updatedTasks = groupTasks.filter((t) => t.id !== taskId);
+    setGroupTasks(updatedTasks);
+    const res = saveGroupTasks(updatedTasks);
+    if (!res.ok) setStorageError(res.error);
+    showToast(`Removed task "${targetTask.title}"`);
+    return { ok: true, error: null };
+  };
+
+  const updateGroupTaskProgress = (taskId, { status, progressNote }) => {
+    if (!activeUser || activeUser.role !== 'student') {
+      return { ok: false, error: 'Unauthorized.' };
+    }
+
+    const targetTask = groupTasks.find((t) => t.id === taskId);
+    if (!targetTask) {
+      return { ok: false, error: 'Task not found.' };
+    }
+
+    const group = groups.find((g) => g.id === targetTask.groupId);
+    if (!group || !group.memberIds.includes(activeUser.id)) {
+      return {
+        ok: false,
+        error: 'You can only access tasks belonging to your own group.',
+      };
+    }
+
+    if (targetTask.assignedTo !== activeUser.id) {
+      return {
+        ok: false,
+        error: 'You can only update progress for tasks assigned to you.',
+      };
+    }
+
+    const validStatus =
+      status === 'pending' || status === 'in_progress' || status === 'completed'
+        ? status
+        : targetTask.status;
+
+    const now = new Date().toISOString();
+    const updatedTasks = groupTasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            status: validStatus,
+            progressNote:
+              progressNote !== undefined
+                ? String(progressNote).trim()
+                : t.progressNote || '',
+            updatedAt: now,
+            completedAt:
+              validStatus === 'completed' ? t.completedAt || now : null,
+          }
+        : t
+    );
+
+    setGroupTasks(updatedTasks);
+    const res = saveGroupTasks(updatedTasks);
+    if (!res.ok) setStorageError(res.error);
+    showToast(`Updated task "${targetTask.title}" (${validStatus.replace('_', ' ')})`);
     return { ok: true, error: null };
   };
 
@@ -828,6 +1311,8 @@ export function AppProvider({ children }) {
     studentCourses,
     assignments,
     groups,
+    groupTasks,
+    groupNotifications,
     individualAcks,
     groupAcks,
     individualSubmissions,
@@ -847,6 +1332,7 @@ export function AppProvider({ children }) {
     toggleTheme,
     createCourse,
     updateCourse,
+    deleteCourse,
     enrollInCourse,
     createAssignment,
     updateAssignment,
@@ -855,7 +1341,15 @@ export function AppProvider({ children }) {
     acknowledgeIndividualAssignment,
     acknowledgeGroupAssignment,
     createGroup,
+    updateGroup,
+    deleteGroup,
     joinGroup,
+    markGroupNotificationRead,
+    markAllGroupNotificationsRead,
+    createGroupTask,
+    updateGroupTaskDetails,
+    deleteGroupTask,
+    updateGroupTaskProgress,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

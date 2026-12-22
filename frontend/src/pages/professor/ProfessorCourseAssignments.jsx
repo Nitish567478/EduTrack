@@ -13,6 +13,7 @@ import {
   Search,
   SearchX,
   Settings2,
+  Trash2,
   Users,
   UsersRound,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import CourseFormModal from '../../components/assignments/CourseFormModal';
 import StatusBadge from '../../components/assignments/StatusBadge';
 import SubmissionDetailModal from '../../components/assignments/SubmissionDetailModal';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EmptyState from '../../components/common/EmptyState';
 import ProgressBar from '../../components/common/ProgressBar';
 import { useApp } from '../../context/AppContext';
@@ -49,6 +51,7 @@ export default function ProfessorCourseAssignments() {
     individualSubmissions,
     groupSubmissions,
     updateCourse,
+    deleteCourse,
     updateAssignment,
   } = useApp();
 
@@ -57,6 +60,7 @@ export default function ProfessorCourseAssignments() {
   const [expandedAssignmentId, setExpandedAssignmentId] = useState(null);
   const [selectedSubmissionView, setSelectedSubmissionView] = useState(null); // { submission, assignment }
   const [isCourseModalOpen, setIsCourseModalOpen] = useState(false);
+  const [isDeleteCourseOpen, setIsDeleteCourseOpen] = useState(false);
 
   const course = courses.find((c) => c.id === courseId);
 
@@ -77,6 +81,19 @@ export default function ProfessorCourseAssignments() {
   const handleCloseDetailModal = useCallback(() => {
     setSelectedSubmissionView(null);
   }, []);
+
+  const handleCloseDeleteCourse = useCallback(() => {
+    setIsDeleteCourseOpen(false);
+  }, []);
+
+  const handleConfirmDeleteCourse = () => {
+    if (!course) return;
+    const res = deleteCourse(course.id);
+    setIsDeleteCourseOpen(false);
+    if (res?.ok) {
+      navigate('/professor', { replace: true });
+    }
+  };
 
   const filteredAssignments = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -215,6 +232,15 @@ export default function ProfessorCourseAssignments() {
           >
             <Settings2 className="h-4 w-4" aria-hidden="true" />
             <span>Course &amp; Group Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsDeleteCourseOpen(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700 shadow-xs transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            <span>Delete Course</span>
           </button>
 
           <Link
@@ -539,6 +565,17 @@ export default function ProfessorCourseAssignments() {
         editingCourse={course}
         existingCourses={courses}
         onSaveCourse={(values) => updateCourse(course.id, values)}
+      />
+
+      <ConfirmDialog
+        isOpen={isDeleteCourseOpen}
+        onClose={handleCloseDeleteCourse}
+        onConfirm={handleConfirmDeleteCourse}
+        title="Delete Course"
+        message={`Are you sure you want to permanently delete "${course.code} — ${course.name}"? All assignments, groups, tasks, and submissions for this course will be removed everywhere.`}
+        confirmLabel="Delete Course"
+        cancelLabel="Cancel"
+        variant="danger"
       />
     </div>
   );

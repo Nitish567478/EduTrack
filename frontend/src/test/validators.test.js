@@ -5,6 +5,7 @@ import {
   validateAssignmentForm,
   validateCourseForm,
   validateGroupForm,
+  validateGroupTaskForm,
   validateLoginForm,
   validateRegisterForm,
   validateSubmissionForm,
@@ -110,9 +111,30 @@ describe('validators', () => {
     ).toEqual({});
 
     const groupErrors = validateGroupForm({ name: 'Team Alpha' }, [
-      { name: 'team alpha' },
+      { id: 'g1', name: 'team alpha' },
     ]);
     expect(groupErrors.name).toMatch(/already exists/i);
+    expect(
+      validateGroupForm(
+        { name: 'Team Alpha' },
+        [{ id: 'g1', name: 'team alpha' }],
+        'g1'
+      )
+    ).toEqual({});
+
+    expect(
+      validateGroupTaskForm({
+        title: '',
+        description: '',
+        assignedTo: '',
+        deadline: 'bad',
+      })
+    ).toEqual({
+      title: 'Task title is required.',
+      description: 'Task description is required.',
+      assignedTo: 'Please assign this task to a group member.',
+      deadline: 'Please provide a valid task deadline.',
+    });
   });
 
   it('validates submission word counts (30-500 individual, 30-1000 group) and required GitHub + Google Drive links', () => {

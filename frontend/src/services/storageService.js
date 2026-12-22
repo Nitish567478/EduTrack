@@ -21,6 +21,8 @@ export const STORAGE_KEYS = {
   COURSES: 'edutrack_courses',
   ASSIGNMENTS: 'edutrack_assignments',
   GROUPS: 'edutrack_groups',
+  GROUP_TASKS: 'edutrack_group_tasks',
+  GROUP_NOTIFICATIONS: 'edutrack_group_notifications',
   INDIVIDUAL_ACKS: 'edutrack_individual_acks',
   GROUP_ACKS: 'edutrack_group_acks',
   INDIVIDUAL_SUBMISSIONS: 'edutrack_individual_submissions',
@@ -137,6 +139,32 @@ function isValidGroupSubmission(sub) {
     typeof sub.leaderId === 'string' &&
     typeof sub.projectDescription === 'string' &&
     typeof sub.submittedAt === 'string'
+  );
+}
+
+function isValidGroupTask(task) {
+  return (
+    task &&
+    typeof task === 'object' &&
+    typeof task.id === 'string' &&
+    typeof task.groupId === 'string' &&
+    typeof task.title === 'string' &&
+    typeof task.assignedTo === 'string' &&
+    (task.status === 'pending' ||
+      task.status === 'in_progress' ||
+      task.status === 'completed')
+  );
+}
+
+function isValidGroupNotification(notif) {
+  return (
+    notif &&
+    typeof notif === 'object' &&
+    typeof notif.id === 'string' &&
+    typeof notif.groupId === 'string' &&
+    typeof notif.leaderId === 'string' &&
+    typeof notif.studentName === 'string' &&
+    typeof notif.joinedAt === 'string'
   );
 }
 
@@ -262,6 +290,8 @@ export function loadAppData() {
       courses: cloneArray(SEED_COURSES),
       assignments: cloneArray(SEED_ASSIGNMENTS),
       groups: cloneArray(SEED_GROUPS),
+      groupTasks: [],
+      groupNotifications: [],
       individualAcks: cloneArray(SEED_INDIVIDUAL_ACKS),
       groupAcks: cloneArray(SEED_GROUP_ACKS),
       individualSubmissions: cloneArray(SEED_INDIVIDUAL_SUBMISSIONS),
@@ -310,6 +340,22 @@ export function loadAppData() {
     isValidGroup
   );
   if (groupsRes.recovered) hadRecovery = true;
+
+  const groupTasksRes = readOrSeedCollection(
+    storage,
+    STORAGE_KEYS.GROUP_TASKS,
+    [],
+    isValidGroupTask
+  );
+  if (groupTasksRes.recovered) hadRecovery = true;
+
+  const groupNotifsRes = readOrSeedCollection(
+    storage,
+    STORAGE_KEYS.GROUP_NOTIFICATIONS,
+    [],
+    isValidGroupNotification
+  );
+  if (groupNotifsRes.recovered) hadRecovery = true;
 
   const indAcksRes = readOrSeedCollection(
     storage,
@@ -382,6 +428,8 @@ export function loadAppData() {
     courses: normalizedCourses,
     assignments: normalizedAssignments,
     groups: groupsRes.data,
+    groupTasks: groupTasksRes.data,
+    groupNotifications: groupNotifsRes.data,
     individualAcks: indAcksRes.data,
     groupAcks: grpAcksRes.data,
     individualSubmissions: indSubsRes.data,
@@ -423,6 +471,20 @@ export const saveAssignments = (assignments) =>
 
 export const saveGroups = (groups) =>
   saveCollection(STORAGE_KEYS.GROUPS, groups, 'Could not save groups.');
+
+export const saveGroupTasks = (tasks) =>
+  saveCollection(
+    STORAGE_KEYS.GROUP_TASKS,
+    tasks,
+    'Could not save group project tasks.'
+  );
+
+export const saveGroupNotifications = (notifications) =>
+  saveCollection(
+    STORAGE_KEYS.GROUP_NOTIFICATIONS,
+    notifications,
+    'Could not save group notifications.'
+  );
 
 export const saveIndividualAcks = (acks) =>
   saveCollection(

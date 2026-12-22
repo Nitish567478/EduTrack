@@ -192,7 +192,11 @@ export function validateAssignmentForm(values) {
   return errors;
 }
 
-export function validateGroupForm(values, courseGroups = []) {
+export function validateGroupForm(
+  values,
+  courseGroups = [],
+  editingGroupId = null
+) {
   const errors = {};
   const trimmed = (values.name || '').trim();
 
@@ -201,9 +205,37 @@ export function validateGroupForm(values, courseGroups = []) {
   } else if (trimmed.length < 2) {
     errors.name = 'Group name must be at least 2 characters.';
   } else if (
-    courseGroups.some((g) => g.name.toLowerCase() === trimmed.toLowerCase())
+    courseGroups.some(
+      (g) =>
+        g.id !== editingGroupId &&
+        g.name.toLowerCase() === trimmed.toLowerCase()
+    )
   ) {
     errors.name = 'A group with this name already exists in this course.';
+  }
+
+  return errors;
+}
+
+export function validateGroupTaskForm(values) {
+  const errors = {};
+
+  if (!values.title || !values.title.trim()) {
+    errors.title = 'Task title is required.';
+  } else if (values.title.trim().length > 120) {
+    errors.title = 'Task title must be 120 characters or fewer.';
+  }
+
+  if (!values.description || !values.description.trim()) {
+    errors.description = 'Task description is required.';
+  }
+
+  if (!values.assignedTo) {
+    errors.assignedTo = 'Please assign this task to a group member.';
+  }
+
+  if (!values.deadline || Number.isNaN(new Date(values.deadline).getTime())) {
+    errors.deadline = 'Please provide a valid task deadline.';
   }
 
   return errors;

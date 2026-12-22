@@ -31,6 +31,62 @@ export function getGroupsForCourse(groups, courseId) {
   return groups.filter((group) => group.courseId === courseId);
 }
 
+/**
+ * Computes individual task metrics for a single group member using
+ * Completed Tasks / Total Assigned Tasks * 100.
+ */
+export function calculateMemberContribution(tasks = [], memberId) {
+  const memberTasks = (Array.isArray(tasks) ? tasks : []).filter(
+    (task) => task.assignedTo === memberId
+  );
+  const assignedCount = memberTasks.length;
+  const completedCount = memberTasks.filter(
+    (task) => task.status === 'completed'
+  ).length;
+  const inProgressCount = memberTasks.filter(
+    (task) => task.status === 'in_progress'
+  ).length;
+  const pendingCount = memberTasks.filter(
+    (task) => task.status === 'pending'
+  ).length;
+  const percentage =
+    assignedCount === 0
+      ? 0
+      : Math.round((completedCount / assignedCount) * 100);
+
+  return {
+    assignedCount,
+    completedCount,
+    inProgressCount,
+    pendingCount,
+    percentage,
+  };
+}
+
+/**
+ * Computes overall project progress across all tasks in a group.
+ */
+export function calculateGroupProjectProgress(tasks = []) {
+  const validTasks = Array.isArray(tasks) ? tasks : [];
+  const total = validTasks.length;
+  const completed = validTasks.filter(
+    (task) => task.status === 'completed'
+  ).length;
+  const inProgress = validTasks.filter(
+    (task) => task.status === 'in_progress'
+  ).length;
+  const pending = validTasks.filter((task) => task.status === 'pending').length;
+  const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
+
+  return {
+    total,
+    completed,
+    inProgress,
+    pending,
+    percentage,
+  };
+}
+
 export function getStudentGroupInCourse(groups, courseId, studentId) {
   if (!Array.isArray(groups) || !courseId || !studentId) return null;
   return (
